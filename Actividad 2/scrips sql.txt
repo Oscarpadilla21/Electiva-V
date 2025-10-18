@@ -1,0 +1,166 @@
+-- total de ventas
+select sum(invoice.total) as total_ventas from invoice;
+
+-- número de facturas
+select count(invoice.invoiceid) as numero_facturas from invoice;
+
+-- promedio por factura
+select sum(invoice.total) * 1.0 / count(invoice.invoiceid) as promedio_por_factura from invoice;
+
+-- promedio por cliente único
+select sum(invoice.total) * 1.0 / count(distinct customer.customerid) as promedio_por_cliente
+from invoice
+join customer on invoice.customerid = customer.customerid;
+
+-- cantidad total de ítems vendidos
+select sum(invoiceline.quantity) as total_items_vendidos from invoiceline;
+
+-- ingreso promedio por ítem
+select sum(invoiceline.unitprice * invoiceline.quantity) * 1.0 / count(invoiceline.trackid) as ingreso_promedio_por_item
+from invoiceline;
+
+-- artista con mayor cantidad de ítems vendidos
+select top 1 artist.artistid, sum(invoiceline.quantity) as total_vendidos
+from invoiceline
+join track on invoiceline.trackid = track.trackid
+join album on track.albumid = album.albumid
+join artist on album.artistid = artist.artistid
+group by artist.artistid
+order by total_vendidos desc;
+
+-- track más vendido
+select top 1 track.name, sum(invoiceline.quantity) as total_vendidos
+from invoiceline
+join track on invoiceline.trackid = track.trackid
+group by track.name
+order by total_vendidos desc;
+
+-- variación mensual de ventas
+with ventas as (
+    select 
+        format(invoice.invoicedate, 'yyyyMM') as periodo,
+        sum(invoice.total) as ventas_mensuales
+    from invoice
+    group by format(invoice.invoicedate, 'yyyyMM')
+)
+select 
+    periodo,
+    (ventas_mensuales - lag(ventas_mensuales) over (order by periodo)) * 1.0 / lag(ventas_mensuales) over (order by periodo) as variacion_mensual
+from ventas;
+
+-- clientes únicos con compras recientes (últimos 90 días)
+select count(distinct customer.customerid) as clientes_recientes
+from invoice
+join customer on invoice.customerid = customer.customerid
+where invoice.invoicedate >= dateadd(day, -90, getdate());
+
+-- clientes con primera compra en el mes actual
+select count(*) as clientes_primera_compra_mes_actual
+from (
+    select customerid, min(invoicedate) as fecha_primera_compra
+    from invoice
+    group by customerid
+) as primeras_compras
+where format(fecha_primera_compra, 'yyyyMM') = format(getdate(), 'yyyyMM');
+
+-- porcentaje de clientes recurrentes
+with compras as (
+    select customerid, count(*) as num_compras
+    from invoice
+    group by customerid
+)
+select 
+    count(*) * 1.0 / (select count(*) from compras) * 100 as porcentaje_recurrentes
+from compras
+where num_compras > 1;
+
+-- promedio de ventas por empleado
+select sum(invoice.total) * 1.0 / count(distinct employee.employeeid) as promedio_por_empleado
+from invoice
+join customer on invoice.customerid = customer.customerid
+join employee on customer.supportrepid = employee.employeeid;
+
+-- margen estimado
+select 
+    (invoiceline.unitprice - 0.7 * invoiceline.unitprice) * 1.0 / invoiceline.unitprice as margen_estimado
+from invoiceline;
+
+-- ventas por país
+select customer.country, sum(invoice.total) as ventas_por_pais
+from invoice
+join customer on invoice.customerid = customer.customerid
+group by customer.country;
+
+-- promedio de ítems por factura
+select sum(invoiceline.quantity) * 1.0 / count(distinct invoice.invoiceid) as promedio_items_por_factura
+from invoiceline
+join invoice on invoiceline.invoiceid = invoice.invoiceid;
+
+-- porcentaje de ventas de álbumes
+with ventas_album as (
+    select sum(invoiceline.unitprice * invoiceline.quantity) as total_album
+    from invoiceline
+    join track on invoiceline.trackid = track.trackid
+    where track.mediatypeid = 1
+),
+ventas_totales as (
+    select sum(invoiceline.unitprice * invoiceline.quantity) as total_general
+    from invoiceline
+)
+select 
+    (select total_album from ventas_album) * 1.0 / (select total_general from ventas_totales) * 100 as porcentaje_album;
+
+-- total de ingresos por ítems
+select sum(invoiceline.unitprice * invoiceline.quantity) as ingreso_total from invoiceline;
+
+-- ventas agrupadas por mes
+select format(invoicedate, 'yyyyMM') as mes, sum(total) as ventas_mensuales
+from invoice
+group by format(invoicedate, 'yyyyMM');
+
+-- variación trimestral
+with ventas_trimestrales as (
+    select 
+        datepart(year, invoicedate) * 100 + datepart(quarter, invoicedate) as trimestre,
+        sum(total) as ventas
+    from invoice
+    group by datepart(year, invoicedate), datepart(quarter, invoicedate)
+)
+select 
+    trimestre,
+    (ventas - lag(ventas) over (order by trimestre)) * 1.0 / lag(ventas) over (order by trimestre) * 100 as variacion_trimestral
+from ventas_trimestrales;
+
+-- ventas agrupadas por empresa o país
+select customer.company, customer.country, sum(invoice.total) as ventas
+from invoice
+join customer on invoice.customerid = customer.customerid
+group by customer.company, customer.country;
+
+-- top 10 clientes por ventas
+select top 10 customer.customerid, customer.firstname + ' ' + customer.lastname as nombre, sum(invoice.total) as total_comprado
+from invoice
+join customer on invoice.customerid = customer.customerid
+group by customer.customerid, customer.firstname, customer.lastname
+order by total_comprado desc;
+
+-- porcentaje de ventas del top 5
+with top5 as (
+    select top 5 sum(invoice.total) as ventas_top
+    from invoice
+    group by customerid
+    order by ventas_top desc
+),
+total as (
+    select sum(invoice.total) as ventas_totales from invoice
+)
+select 
+    (select sum(ventas_top) from top5) * 1.0 / (select ventas_totales from total) * 100 as porcentaje_top5;
+
+-- duración promedio de tracks
+select avg(track.milliseconds) as duracion_promedio from track;
+
+-- ventas por año
+select year(invoicedate) as año, sum(total) as ventas_anuales
+from invoice
+group by year(invoicedate);
